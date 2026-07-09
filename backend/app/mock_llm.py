@@ -67,14 +67,29 @@ def mock_intake(user_content: str) -> IntakeResult:
     lang = _detect_lang(latest)
     sev = Severity.high if any(h in user_content.lower() for h in _HIGH) else Severity.medium
 
-    # description: use latest non-trivial citizen text
-    desc = latest if len(latest) > 8 else None
-    if desc is None and "desc=" in known:
-        desc = None
+    # Extract state from known
+    already_have_desc = _has_value(known, "description_clean")
+    already_have_loc = _has_value(known, "ward") or _has_value(known, "landmark") or _has_value(known, "address_text")
+    already_have_cat = _has_value(known, "category")
 
-    have_cat = cat is not None or "category" in known and "null" not in known.split("category")[1][:12]
-    have_loc = ward is not None or "ward" in known and _has_value(known, "ward")
-    have_desc = (desc is not None) or _has_value(known, "description_clean")
+    # description: use latest non-trivial citizen text ONLY if we don't have one yet
+    desc = None
+    if not already_have_desc:
+        desc = latest if len(latest) > 8 else None
+
+    # address_text: if we don't have location yet and already have a description,
+    # then the user is responding to the location question.
+    address_text = None
+    if not already_have_loc and not ward and already_have_desc:
+        lower_latest = latest.lower()
+        is_refusal = any(w in lower_latest for w in ["don't know", "dont know", "no idea", "i don't", "idk", "teriyathu", "தெரியாது"])
+        is_category_hint = any(h in lower_latest for hints in _CATEGORY_HINTS.values() for h in hints)
+        if not is_refusal and not is_category_hint:
+            address_text = latest
+
+    have_cat = cat is not None or already_have_cat
+    have_loc = ward is not None or already_have_loc or address_text is not None
+    have_desc = desc is not None or already_have_desc
 
     rs = RequiredStatus(
         category="filled" if have_cat else "missing",
@@ -93,14 +108,14 @@ def mock_intake(user_content: str) -> IntakeResult:
         msg, action = ("சிறிது விவரம் சொல்லுங்கள்." if lang == "ta"
                        else "Could you describe it briefly?"), "ask"
     else:
-        msg, action = ("நன்றி — கீழே சரிபார்த்துப் பதிவு செய்யுங்கள்." if lang == "ta"
-                       else "Thanks — please review and file below."), "ready_to_file"
+        msg, action = ("நன்றி. உங்கள் புகாரின் விவரங்கள் கீழே தயார் செய்யப்பட்டுள்ளன. தயவுசெய்து அவற்றைச் சரிபார்த்து சமர்ப்பிக்கவும்." if lang == "ta"
+                       else "Thank you. The details of your grievance have been drafted below. Please review and submit."), "ready_to_file"
 
     return IntakeResult(
         assistant_message=msg,
         extraction=Extraction(
             category=cat, description_clean=desc,
-            location=Location(ward=ward, address_text=None),
+            location=Location(ward=ward, address_text=address_text),
             severity=sev, language_detected=lang,
         ),
         required_status=rs,

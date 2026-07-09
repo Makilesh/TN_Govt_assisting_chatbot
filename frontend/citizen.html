@@ -116,28 +116,28 @@
 </div>
 <script>
 const T = {
-  en:{verifyTitle:"Verify your phone",verifySub:"We use your number only to track your grievance and send updates.",
-      sendOtp:"Send OTP",verify:"Verify",haveId:"I already have a tracking ID",typeHere:"Type here…",
-      sendBtn:"Send",demoNote:"Demo — no real grievance is filed.",trackTitle:"Track a grievance",
-      trackBtn:"Track",backHome:"← Back",review:"Review before filing",cat:"Category",ward:"Area / Ward",
-      landmark:"Landmark (optional)",desc:"Description",sev:"Severity",fileBtn:"File grievance",
-      shareLoc:"📍 Use my location",need:"Category, area and description are required.",
-      low:"Low",medium:"Medium",high:"High",filedNew:"GRIEVANCE REGISTERED",supportAdded:"SUPPORT ADDED",
-      type:"Type",dept:"Dept",area:"Area",slaNote:"You'll get SMS updates. Target resolution shown above.",
-      another:"File another",reopen:"Reopen (not resolved)",rate:"Rate resolution",thanks:"Thank you for your feedback.",
-      dupTitle:"Already registered",dupBody:"This issue is already open in this ward",
-      addSupport:"Add my support",fileSep:"File separately",status:"Status",notFound:"No grievance found with that ID."},
-  ta:{verifyTitle:"உங்கள் தொலைபேசியைச் சரிபார்க்கவும்",verifySub:"உங்கள் புகாரைக் கண்காணிக்கவும் புதுப்பிப்புகள் அனுப்பவும் மட்டுமே எண் பயன்படுத்தப்படும்.",
-      sendOtp:"OTP அனுப்பு",verify:"சரிபார்",haveId:"என்னிடம் ஏற்கனவே ட்ராக்கிங் ஐடி உள்ளது",typeHere:"இங்கே தட்டச்சு செய்யவும்…",
-      sendBtn:"அனுப்பு",demoNote:"டெமோ — உண்மையான புகார் பதிவாகாது.",trackTitle:"புகாரைக் கண்காணி",
-      trackBtn:"கண்காணி",backHome:"← பின்செல்",review:"பதிவு செய்ய முன் சரிபார்க்கவும்",cat:"வகை",ward:"பகுதி / வார்டு",
-      landmark:"அடையாளம் (விருப்பம்)",desc:"விவரம்",sev:"தீவிரம்",fileBtn:"புகாரைப் பதிவு செய்",
-      shareLoc:"📍 என் இருப்பிடம்",need:"வகை, பகுதி, விவரம் மூன்றும் தேவை.",
-      low:"குறைவு",medium:"நடுத்தரம்",high:"அவசரம்",filedNew:"புகார் பதிவாகியது",supportAdded:"ஆதரவு சேர்க்கப்பட்டது",
-      type:"வகை",dept:"துறை",area:"பகுதி",slaNote:"SMS மூலம் புதுப்பிப்புகள் வரும். இலக்கு தீர்வு மேலே உள்ளது.",
-      another:"புதிய புகார்",reopen:"மீண்டும் திற (தீர்வில்லை)",rate:"தீர்வை மதிப்பிடு",thanks:"உங்கள் கருத்துக்கு நன்றி.",
-      dupTitle:"ஏற்கனவே பதிவாகியுள்ளது",dupBody:"இந்தப் பிரச்சினை இந்த வார்டில் ஏற்கனவே திறந்துள்ளது",
-      addSupport:"என் ஆதரவைச் சேர்",fileSep:"தனியாகப் பதிவு செய்",status:"நிலை",notFound:"அந்த ஐடியில் புகார் இல்லை."}
+  en:{verifyTitle:"Verify Mobile Number",verifySub:"Please verify your mobile number to file a grievance and receive tracking updates via SMS.",
+      sendOtp:"Request OTP",verify:"Verify OTP",haveId:"Track Existing Grievance",typeHere:"Describe the civic issue in your area...",
+      sendBtn:"Submit",demoNote:"Official Civic Grievance Portal — Coimbatore City Municipal Corporation",trackTitle:"Track Grievance Status",
+      trackBtn:"Track Status",backHome:"← Back to Home",review:"Review Grievance Details",cat:"Grievance Category",ward:"Area / Ward",
+      landmark:"Landmark / Street (Optional)",desc:"Detailed Description",sev:"Priority / Severity Level",fileBtn:"Submit Grievance",
+      shareLoc:"📍 Get My Location",need:"Grievance category, description, and location (Area/Ward or Landmark) are required.",
+      low:"Routine",medium:"Priority",high:"Urgent",filedNew:"Grievance Successfully Registered",supportAdded:"Grievance Co-signed / Supported",
+      type:"Category",dept:"Assigned Department",area:"Ward / Location",slaNote:"Grievance Registered. You will receive SMS updates. Targeted SLA date is shown above.",
+      another:"Submit Another Grievance",reopen:"Reopen Grievance",rate:"Rate Resolution",thanks:"Thank you for your feedback.",
+      dupTitle:"Grievance Already Exists",dupBody:"A similar grievance has already been registered in this ward",
+      addSupport:"Support this Grievance",fileSep:"File Separately",status:"Status",notFound:"No grievance found with the specified Tracking ID."},
+  ta:{verifyTitle:"கைபேசி எண் சரிபார்ப்பு",verifySub:"தங்களின் புகாரைக் கண்காணிக்கவும், அதுகுறித்த புதிய தகவல்களை SMS மூலம் அனுப்பவும் மட்டுமே கைபேசி எண் பயன்படுத்தப்படும்.",
+      sendOtp:"கடவுச்சொல் (OTP) அனுப்பு",verify:"சரிபார்க்கவும்",haveId:"மனு எண் மூலம் கண்காணிக்க",typeHere:"உங்கள் புகாரை இங்கே தட்டச்சு செய்யவும்...",
+      sendBtn:"சமர்ப்பி",demoNote:"நகர குறைதீர் - கோவை மாநகராட்சி குடிமக்கள் குறைதீர்வு முகப்பு",trackTitle:"மனு நிலை அறிதல் (Track Grievance)",
+      trackBtn:"நிலை அறிய",backHome:"← முகப்பு பக்கத்திற்கு செல்ல",review:"மனு விவரங்களைச் சரிபார்க்கவும்",cat:"புகார் வகை (Category)",ward:"பகுதி / வார்டு (Area / Ward)",
+      landmark:"அடையாளம் / தெருப்பெயர் (Landmark / Street - Optional)",desc:"புகார் விவரம் (Description)",sev:"தீவிரம் (Severity)",fileBtn:"மனுவை சமர்ப்பிக்கவும்",
+      shareLoc:"📍 என் இருப்பிடத்தைப் பயன்படுத்து",need:"புகார் வகை, விவரம் மற்றும் இடம் (பகுதி/வார்டு அல்லது அடையாளம்) ஆகியவை தேவை.",
+      low:"சாதாரண நிலை",medium:"நடுத்தர நிலை",high:"உடனடி கவனம் தேவை",filedNew:"மனு வெற்றிகரமாக சமர்ப்பிக்கப்பட்டது",supportAdded:"மனு ஆதரவு பதிவு செய்யப்பட்டது",
+      type:"புகார் வகை",dept:"துறை (Department)",area:"வட்டார பகுதி (Ward)",slaNote:"மனு எண் தங்களின் கைபேசி எண்ணிற்கு SMS செய்யப்பட்டுள்ளது. குறிப்பிட்ட கால அளவிற்குள் தீர்வு காணப்படும்.",
+      another:"மற்றொரு மனுவைத் தாக்கல் செய்ய",reopen:"மனுவை மீண்டும் திறக்கவும் (தீர்வ திருப்தி தராத பட்சத்தில்)",rate:"மதிப்பீடு வழங்கவும்",thanks:"தங்களின் மேலான கருத்துகளுக்கு நன்றி.",
+      dupTitle:"புகார் ஏற்கனவே பதிவாகியுள்ளது",dupBody:"இந்த பகுதியில் இதே போன்ற புகார் ஏற்கனவே பதிவாகி விசாரணையில் உள்ளது",
+      addSupport:"நானும் இந்த புகாரை ஆதரிக்கிறேன்",fileSep:"புதிய புகாராகப் பதிவு செய்க",status:"மனுவின் தற்போதைய நிலை",notFound:"இந்த மனு எண்ணில் எந்த புகாரும் கண்டறியப்படவில்லை."}
 };
 const CATS=[["streetlight","தெருவிளக்கு · Streetlight"],["garbage","குப்பை · Garbage"],["water_supply","குடிநீர் · Water"],
   ["drainage","வடிகால் · Drainage"],["sewage","சாக்கடை · Sewage"],["road","சாலை · Road"],["other","மற்றவை · Other"]];
@@ -177,6 +177,8 @@ function typing(on){let e=document.getElementById('typing');if(on&&!e){e=documen
   e.innerHTML='<div class="bub dots"><span></span><span></span><span></span></div>';document.getElementById('log').appendChild(e);}
   else if(!on&&e)e.remove();}
 async function send(pre){const inp=document.getElementById('inp');const text=(pre??inp.value).trim();if(!text)return;
+  const chips = document.querySelector('.chips');
+  if(chips) chips.remove();
   inp.value='';usr(text);typing(true);
   const r=await api('/api/v1/intake/message',{session_id:sid,ui_language:lang,text});typing(false);
   bot(r.assistant_message);
@@ -205,9 +207,9 @@ function pickSev(b){sev=b.dataset.sev;b.parentElement.querySelectorAll('button')
   b.style.background='var(--accent)';b.style.color='#fff';}
 function useLoc(){document.getElementById('fWard').value=WARDS[Math.floor(Math.random()*WARDS.length)];}
 
-async function fileIt(support){const cat=fCat.value,ward=fWard.value,desc=fDesc.value.trim();
-  if(!cat||!ward||!desc){alert(tr('need'));return;}
-  const body={session_id:sid,ui_language:lang,reporter_phone:phone,category:cat,ward,landmark:fLm.value,
+async function fileIt(support){const cat=fCat.value,ward=fWard.value,desc=fDesc.value.trim(),landmark=fLm.value.trim();
+  if(!cat||(!ward&&!landmark)||!desc){alert(tr('need'));return;}
+  const body={session_id:sid,ui_language:lang,reporter_phone:phone,category:cat,ward,landmark,
     description:desc,severity:sev||'medium'};
   if(support)body.add_support_to=support;
   const r=await api('/api/v1/grievances',body);
