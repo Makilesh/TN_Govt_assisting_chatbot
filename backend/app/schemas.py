@@ -75,6 +75,8 @@ class ConfirmIn(BaseModel):
     severity: Severity = Severity.medium
     gps: Optional[dict] = None
     add_support_to: Optional[str] = None  # existing grievance id when co-reporting
+    bypass_dedup: Optional[bool] = False
+
 
 
 class OtpIn(BaseModel):

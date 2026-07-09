@@ -114,3 +114,75 @@ def test_loop_prevention_and_address_extraction():
     assert s.acc.address_text == "kuniyamuthur"
     assert r2["draft"]["landmark"] == "kuniyamuthur"
 
+
+def test_other_category_never_triggers_duplicate():
+    from app.db import SessionLocal
+    from app import governance as gov
+    db = SessionLocal()
+    
+    # File first grievance of category "other" in Gandhipuram
+    g1 = gov.file_grievance(db, reporter_phone="9999999999", ui_language="en",
+                            category="other", ward="Gandhipuram (Ward 42)", landmark="street 1",
+                            description_raw="stray dogs", description_clean="stray dogs",
+                            severity="medium", sensitivity="normal")
+    assert g1.id is not None
+    
+    # Check if find_duplicate detects it
+    dup = gov.find_duplicate(db, "other", "Gandhipuram (Ward 42)")
+    assert dup is None  # Must be None because category is "other"!
+    db.close()
+
+
+def test_bypass_dedup_flag():
+    from app.db import SessionLocal
+    from app import governance as gov
+    from fastapi.testclient import TestClient
+    from app.main import app
+    
+    db = SessionLocal()
+    # File first grievance of category "streetlight" in Gandhipuram
+    g1 = gov.file_grievance(db, reporter_phone="9999999991", ui_language="en",
+                            category="streetlight", ward="Gandhipuram (Ward 42)", landmark="street 1",
+                            description_raw="light off", description_clean="light off",
+                            severity="medium", sensitivity="normal")
+    db.commit()
+    
+    # Verify standard find_duplicate finds it
+    dup = gov.find_duplicate(db, "streetlight", "Gandhipuram (Ward 42)")
+    assert dup is not None and dup.id == g1.id
+    db.close()
+    
+    # Test using TestClient to call the API endpoint
+    client = TestClient(app)
+    
+    # Request OTP to verify phone
+    otp_resp = client.post("/api/v1/auth/request-otp", json={"phone": "9999999991"})
+    assert otp_resp.status_code == 200
+    
+    verify_resp = client.post("/api/v1/auth/verify-otp", json={"phone": "9999999991", "code": "123456"})
+    assert verify_resp.status_code == 200
+    
+    # Call without bypass_dedup: should return duplicate status
+    payload = {
+        "session_id": "sess-test",
+        "ui_language": "en",
+        "reporter_phone": "9999999991",
+        "category": "streetlight",
+        "ward": "Gandhipuram (Ward 42)",
+        "landmark": "street 1",
+        "description": "light off again",
+        "severity": "medium"
+    }
+    resp1 = client.post("/api/v1/grievances", json=payload)
+    assert resp1.status_code == 200
+    assert resp1.json().get("duplicate") is True
+    
+    # Call WITH bypass_dedup: should succeed and return the new grievance slip
+    payload["bypass_dedup"] = True
+    resp2 = client.post("/api/v1/grievances", json=payload)
+    assert resp2.status_code == 200
+    assert resp2.json().get("duplicate") is not True
+    assert resp2.json().get("id") is not None
+    assert resp2.json().get("id") != g1.id
+
+

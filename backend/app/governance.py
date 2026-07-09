@@ -106,7 +106,7 @@ def new_id() -> str:
 
 
 def find_duplicate(db: OrmSession, category: str, ward: str | None) -> Grievance | None:
-    if not ward:
+    if not ward or category == "other":
         return None
     open_states = ("registered", "assigned", "in_progress", "reopened", "escalated")
     return db.execute(
@@ -115,6 +115,7 @@ def find_duplicate(db: OrmSession, category: str, ward: str | None) -> Grievance
             Grievance.status.in_(open_states), Grievance.parent_grievance_id.is_(None),
         )
     ).scalars().first()
+
 
 
 def file_grievance(db: OrmSession, *, reporter_phone, ui_language, category, ward, landmark,

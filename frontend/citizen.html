@@ -207,11 +207,12 @@ function pickSev(b){sev=b.dataset.sev;b.parentElement.querySelectorAll('button')
   b.style.background='var(--accent)';b.style.color='#fff';}
 function useLoc(){document.getElementById('fWard').value=WARDS[Math.floor(Math.random()*WARDS.length)];}
 
-async function fileIt(support){const cat=fCat.value,ward=fWard.value,desc=fDesc.value.trim(),landmark=fLm.value.trim();
+async function fileIt(support, bypass){const cat=fCat.value,ward=fWard.value,desc=fDesc.value.trim(),landmark=fLm.value.trim();
   if(!cat||(!ward&&!landmark)||!desc){alert(tr('need'));return;}
   const body={session_id:sid,ui_language:lang,reporter_phone:phone,category:cat,ward,landmark,
     description:desc,severity:sev||'medium'};
   if(support)body.add_support_to=support;
+  if(bypass)body.bypass_dedup=true;
   const r=await api('/api/v1/grievances',body);
   if(r.duplicate){showDup(r);return;}
   showSlip(r,support);}
@@ -219,8 +220,8 @@ async function fileIt(support){const cat=fCat.value,ward=fWard.value,desc=fDesc.
 function showDup(r){const p=document.getElementById('postChat');
   p.innerHTML=`<div class="warn"><b>${tr('dupTitle')}</b><br>${tr('dupBody')} (#${r.existing_id}).<br><br>
     <button class="btn" onclick="fileIt('${r.existing_id}')">${tr('addSupport')}</button>
-    <button class="btn ghost" onclick="forceNew()">${tr('fileSep')}</button></div>`;}
-async function forceNew(){/* demo: separate filing bypasses dedup by nudging ward text */ alert(lang==='ta'?'டெமோவில் dedup செயலில் உள்ளது':'Dedup active in demo');}
+    <button class="btn ghost" onclick="fileIt(null, true)">${tr('fileSep')}</button></div>`;}
+
 
 function showSlip(r,support){document.getElementById('composer').classList.add('hidden');
   const sevC={low:'var(--muted)',medium:'var(--accent)',high:'var(--high)'}[r.severity];

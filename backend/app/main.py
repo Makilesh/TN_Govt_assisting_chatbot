@@ -80,11 +80,12 @@ def intake_message(body: IntakeMessageIn):
 def file_grievance(body: ConfirmIn, db: OrmSession = Depends(db_dep)):
     _require_phone(body.reporter_phone)
     dup = None
-    if not body.add_support_to:
+    if not body.add_support_to and not body.bypass_dedup:
         dup = gov.find_duplicate(db, body.category.value, body.ward)
         if dup:
             return {"duplicate": True, "existing_id": dup.id, "reporter_count": dup.reporter_count,
                     "message": "This issue is already registered in this ward."}
+
     g = gov.file_grievance(
         db, reporter_phone=body.reporter_phone, ui_language=body.ui_language,
         category=body.category.value, ward=body.ward, landmark=body.landmark,
