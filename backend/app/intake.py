@@ -66,6 +66,7 @@ def _known_json(acc: Accum) -> str:
         "category": acc.category,
         "description_clean": acc.description_clean,
         "ward": acc.ward, "landmark": acc.landmark,
+        "address_text": acc.address_text,
         "severity": acc.severity,
     }, ensure_ascii=False)
 
@@ -117,13 +118,13 @@ def _confirm_payload(session: Session, forced: bool, note: str = "") -> dict:
     a = session.acc
     return {
         "mode": "confirm",
-        "assistant_message": ("நன்றி — கீழே சரிபார்த்துப் பதிவு செய்யுங்கள்."
+        "assistant_message": ("நன்றி. உங்கள் புகாரின் விவரங்கள் கீழே தயார் செய்யப்பட்டுள்ளன. தயவுசெய்து அவற்றைச் சரிபார்த்து சமர்ப்பிக்கவும்."
                               if session.ui_language == "ta"
-                              else "Thanks — please review and file below."),
+                              else "Thank you. The details of your grievance have been drafted below. Please review and submit."),
         "draft": {
             "category": a.category, "sub_category": a.sub_category,
             "description": a.description_clean, "ward": a.ward,
-            "landmark": a.landmark, "severity": a.severity or "medium",
+            "landmark": a.landmark or a.address_text, "severity": a.severity or "medium",
             "sensitivity": a.sensitivity, "language_detected": a.language_detected,
         },
         "forced": forced, "note": note,

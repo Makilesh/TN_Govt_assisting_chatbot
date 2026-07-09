@@ -9,6 +9,14 @@ from app import intake as ie
 from app.config import QUESTION_BUDGET
 
 
+@pytest.fixture(autouse=True)
+def clean_db():
+    from app.db import Base, engine, init_db
+    Base.metadata.drop_all(bind=engine)
+    init_db()
+
+
+
 def fresh(sid):
     ie._SESSIONS.pop(sid, None)
     return ie.get_session(sid, "en")
@@ -86,3 +94,23 @@ def test_sensitive_never_routed_to_ward_officer():
     off = db.get(Officer, g.assigned_officer_id) if g.assigned_officer_id else None
     assert off is None or off.role == "collector"    # never a ward officer
     db.close()
+
+
+def test_loop_prevention_and_address_extraction():
+    s = fresh("s6")
+    # Turn 1: complain
+    r1 = ie.step(s, "garbage not collected")
+    assert r1["mode"] == "ask"
+    assert s.acc.category == "garbage"
+    assert s.acc.description_clean == "garbage not collected"
+    
+    # Turn 2: answer with non-ward area name
+    r2 = ie.step(s, "kuniyamuthur")
+    assert r2["mode"] == "confirm"
+    assert s.acc.category == "garbage"
+    # Ensure description was NOT overwritten by the location!
+    assert s.acc.description_clean == "garbage not collected"
+    # Ensure address_text was extracted
+    assert s.acc.address_text == "kuniyamuthur"
+    assert r2["draft"]["landmark"] == "kuniyamuthur"
+
