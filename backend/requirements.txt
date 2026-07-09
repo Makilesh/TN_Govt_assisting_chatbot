@@ -4,3 +4,5 @@ pydantic>=2.6
 sqlalchemy>=2.0
 litellm>=1.40
 python-multipart>=0.0.9
+python-dotenv>=1.0.0
+
