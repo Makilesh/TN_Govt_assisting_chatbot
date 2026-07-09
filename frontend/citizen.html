@@ -128,7 +128,8 @@ const T = {
       type:"Category",dept:"Assigned Department",area:"Ward / Location",slaNote:"Grievance Registered. You will receive SMS updates. Targeted SLA date is shown above.",
       another:"Submit Another Grievance",reopen:"Reopen Grievance",rate:"Rate Resolution",thanks:"Thank you for your feedback.",
       dupTitle:"Grievance Already Exists",dupBody:"A similar grievance has already been registered in this ward",
-      addSupport:"Support this Grievance",fileSep:"File Separately",status:"Status",notFound:"No grievance found with the specified Tracking ID."},
+      addSupport:"Support this Grievance",fileSep:"File Separately",status:"Status",notFound:"No grievance found with the specified Tracking ID.",
+      otpHint:"Demo OTP: "},
   ta:{verifyTitle:"கைபேசி எண் சரிபார்ப்பு",verifySub:"தங்களின் புகாரைக் கண்காணிக்கவும், அதுகுறித்த புதிய தகவல்களை SMS மூலம் அனுப்பவும் மட்டுமே கைபேசி எண் பயன்படுத்தப்படும்.",
       sendOtp:"கடவுச்சொல் (OTP) அனுப்பு",verify:"சரிபார்க்கவும்",haveId:"மனு எண் மூலம் கண்காணிக்க",typeHere:"உங்கள் புகாரை இங்கே தட்டச்சு செய்யவும்...",
       sendBtn:"சமர்ப்பி",demoNote:"நகர குறைதீர் - கோவை மாநகராட்சி குடிமக்கள் குறைதீர்வு முகப்பு",trackTitle:"மனு நிலை அறிதல் (Track Grievance)",
@@ -139,7 +140,8 @@ const T = {
       type:"புகார் வகை",dept:"துறை (Department)",area:"வட்டார பகுதி (Ward)",slaNote:"மனு எண் தங்களின் கைபேசி எண்ணிற்கு SMS செய்யப்பட்டுள்ளது. குறிப்பிட்ட கால அளவிற்குள் தீர்வு காணப்படும்.",
       another:"மற்றொரு மனுவைத் தாக்கல் செய்ய",reopen:"மனுவை மீண்டும் திறக்கவும் (தீர்வ திருப்தி தராத பட்சத்தில்)",rate:"மதிப்பீடு வழங்கவும்",thanks:"தங்களின் மேலான கருத்துகளுக்கு நன்றி.",
       dupTitle:"புகார் ஏற்கனவே பதிவாகியுள்ளது",dupBody:"இந்த பகுதியில் இதே போன்ற புகார் ஏற்கனவே பதிவாகி விசாரணையில் உள்ளது",
-      addSupport:"நானும் இந்த புகாரை ஆதரிக்கிறேன்",fileSep:"புதிய புகாராகப் பதிவு செய்க",status:"மனுவின் தற்போதைய நிலை",notFound:"இந்த மனு எண்ணில் எந்த புகாரும் கண்டறியப்படவில்லை."}
+      addSupport:"நானும் இந்த புகாரை ஆதரிக்கிறேன்",fileSep:"புதிய புகாராகப் பதிவு செய்க",status:"மனுவின் தற்போதைய நிலை",notFound:"இந்த மனு எண்ணில் எந்த புகாரும் கண்டறியப்படவில்லை.",
+      otpHint:"டெமோ OTP: "}
 };
 const CATS=[["streetlight","தெருவிளக்கு · Streetlight"],["garbage","குப்பை · Garbage"],["water_supply","குடிநீர் · Water"],
   ["drainage","வடிகால் · Drainage"],["sewage","சாக்கடை · Sewage"],["road","சாலை · Road"],["other","மற்றவை · Other"]];
@@ -179,11 +181,15 @@ const WARDS = [
 let lang="ta", phone="", sid="sess-"+Math.random().toString(36).slice(2), firstTurn=true;
 
 function tr(k){return T[lang][k]}
+let demoCode = "";
+function updateOtpHint(){if(demoCode)document.getElementById('otpHint').textContent=tr('otpHint')+demoCode;}
+
 function setLang(l){lang=l;document.getElementById('lta').classList.toggle('on',l==='ta');
   document.getElementById('len').classList.toggle('on',l==='en');
   document.getElementById('hSub').textContent = l==='ta'?"கோயம்புத்தூர் · குடிமக்கள் குறைதீர் உதவியாளர்":"Coimbatore · Civic Grievance Assistant";
   document.querySelectorAll('[data-t]').forEach(e=>e.textContent=tr(e.dataset.t));
-  document.querySelectorAll('[data-tph]').forEach(e=>e.placeholder=tr(e.dataset.tph));}
+  document.querySelectorAll('[data-tph]').forEach(e=>e.placeholder=tr(e.dataset.tph));
+  updateOtpHint();}
 setLang('ta');
 
 async function api(path,body,method="POST"){const o={method,headers:{'Content-Type':'application/json'}};
@@ -192,7 +198,7 @@ async function api(path,body,method="POST"){const o={method,headers:{'Content-Ty
 // ---- auth ----
 async function requestOtp(){phone=document.getElementById('phone').value.replace(/\D/g,'');if(phone.length<10)return;
   const r=await api('/api/v1/auth/request-otp',{phone});document.getElementById('otpBox').classList.remove('hidden');
-  document.getElementById('otpHint').textContent=(lang==='ta'?"டெமோ OTP: ":"Demo OTP: ")+r.demo_code;}
+  demoCode=r.demo_code;updateOtpHint();}
 async function verifyOtp(){const code=document.getElementById('otp').value.trim();
   const r=await api('/api/v1/auth/verify-otp',{phone,code});if(!r.verified)return;
   document.getElementById('auth').classList.add('hidden');document.getElementById('chat').classList.remove('hidden');
