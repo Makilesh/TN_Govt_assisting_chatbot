@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: nagar-kuraiteer
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # Set this in the Render dashboard (Environment tab) so the key is not committed.
+      # Leave it unset to run in the free offline "mock" mode.
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: LLM_MODE
+        value: auto
