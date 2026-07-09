@@ -105,14 +105,15 @@ def test_loop_prevention_and_address_extraction():
     assert s.acc.description_clean == "garbage not collected"
     
     # Turn 2: answer with non-ward area name
-    r2 = ie.step(s, "kuniyamuthur")
+    r2 = ie.step(s, "sathya nagar")
     assert r2["mode"] == "confirm"
     assert s.acc.category == "garbage"
     # Ensure description was NOT overwritten by the location!
     assert s.acc.description_clean == "garbage not collected"
     # Ensure address_text was extracted
-    assert s.acc.address_text == "kuniyamuthur"
-    assert r2["draft"]["landmark"] == "kuniyamuthur"
+    assert s.acc.address_text == "sathya nagar"
+    assert r2["draft"]["landmark"] == "sathya nagar"
+
 
 
 def test_other_category_never_triggers_duplicate():
@@ -184,5 +185,24 @@ def test_bypass_dedup_flag():
     assert resp2.json().get("duplicate") is not True
     assert resp2.json().get("id") is not None
     assert resp2.json().get("id") != g1.id
+
+
+def test_other_or_not_listed_ward_never_triggers_duplicate():
+    from app.db import SessionLocal
+    from app import governance as gov
+    db = SessionLocal()
+    
+    # File first grievance in 'Other / Not Listed'
+    g1 = gov.file_grievance(db, reporter_phone="9999999992", ui_language="en",
+                            category="streetlight", ward="Other / Not Listed", landmark="street 1",
+                            description_raw="light off", description_clean="light off",
+                            severity="medium", sensitivity="normal")
+    assert g1.id is not None
+    
+    # Check if find_duplicate detects it
+    dup = gov.find_duplicate(db, "streetlight", "Other / Not Listed")
+    assert dup is None  # Must be None because ward contains "not listed"!
+    db.close()
+
 
 
