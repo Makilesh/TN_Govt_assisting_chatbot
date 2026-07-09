@@ -72,9 +72,39 @@ CATEGORIES = {
 }
 
 WARDS = [
-    "Gandhipuram (Ward 42)", "R.S. Puram (Ward 55)", "Peelamedu (Ward 71)",
-    "Saibaba Colony (Ward 49)", "Singanallur (Ward 89)", "Ukkadam (Ward 20)",
+    "Gandhipuram (Ward 42)",
+    "R.S. Puram (Ward 55)",
+    "Peelamedu (Ward 71)",
+    "Saibaba Colony (Ward 49)",
+    "Singanallur (Ward 89)",
+    "Ukkadam (Ward 20)",
+    # Coimbatore zone-wise wards
+    "Thudiyalur (Wards 1, 2)",
+    "Saravanampatti (Wards 3, 4)",
+    "Keeranatham (Ward 4)",
+    "Chinnavedampatti (Ward 27)",
+    "Ganapathy (Wards 28, 29)",
+    "Sivanandha Colony (Ward 40)",
+    "Saibaba Colony (Wards 42, 43)",
+    "R.S. Puram (Wards 46, 47)",
+    "Town Hall (Ward 80)",
+    "Ukkadam (Ward 81)",
+    "Selvapuram (Ward 82)",
+    "Race Course (Ward 83)",
+    "Ramanathapuram (Ward 67)",
+    "Singanallur (Wards 63, 64)",
+    "Peelamedu (Wards 56, 57, 58)",
+    "Hope College (Ward 58)",
+    "Civil Aerodrome (Ward 59)",
+    "Avinashi Road (East Stretch - Wards 60, 61, 62)",
+    "Ondipudur (Ward 69)",
+    "Podanur (Wards 92, 93)",
+    "Sundarapuram (Ward 95)",
+    "Kuniyamuthur (Wards 96, 97)",
+    "Madukkarai (Ward 100)",
+    "Other / Not Listed"
 ]
+
 
 # Escalation ladder — each level is a role that owns the grievance if the
 # previous level breaches SLA. Roles map to Officer.role in the DB.

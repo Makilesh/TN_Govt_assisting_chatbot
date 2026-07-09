@@ -106,8 +106,9 @@ def new_id() -> str:
 
 
 def find_duplicate(db: OrmSession, category: str, ward: str | None) -> Grievance | None:
-    if not ward or category == "other":
+    if not ward or category == "other" or "not listed" in ward.lower():
         return None
+
     open_states = ("registered", "assigned", "in_progress", "reopened", "escalated")
     return db.execute(
         select(Grievance).where(
