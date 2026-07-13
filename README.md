@@ -28,6 +28,7 @@ Hosted on Render:
 - **Citizen app** → https://nagar-kuraiteer.onrender.com/app/citizen.html
 - **Admin console** → https://nagar-kuraiteer.onrender.com/app/admin.html
 
+
 With **no key**, the app runs in deterministic **mock mode** — the full flow works offline.
 Add `GEMINI_API_KEY` to `.env` and the backend automatically switches to the live Gemini pool.
 
