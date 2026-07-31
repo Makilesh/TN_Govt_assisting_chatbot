@@ -8,7 +8,7 @@ same 'ask one thing / ready_to_file' decision logic the prompt asks Gemini for.
 from __future__ import annotations
 import re
 from .schemas import IntakeResult, Extraction, Location, RequiredStatus, Category, Severity
-from . import config
+from . import config, directory
 
 _CATEGORY_HINTS = {
     "streetlight": ["street light", "streetlight", "தெருவிளக்கு", "lamp", "light", "eriyala", "எரியல", "விளக்கு"],
@@ -31,12 +31,7 @@ def _detect_category(t: str):
 
 
 def _detect_ward(t: str):
-    tl = t.lower()
-    for w in config.WARDS:
-        area = w.split(" (")[0].lower()
-        if area in tl:
-            return w
-    return None
+    return directory.match_ward(t, config.CITY_CODE)
 
 
 def _detect_lang(t: str):

@@ -21,33 +21,43 @@ cp .env.example .env   # or edit .env directly
 **What to edit / run during development**
 
 1. Backend code: `backend/app/*.py` — main app logic lives here:
-   - `main.py`: FastAPI entrypoint and static file serving.
-   - `intake.py`: Intake state machine ("ask only when needed").
-   - `governance.py`: Audit-chain, sensitivity, SLA/escalation logic.
+   - `main.py`: FastAPI entrypoint, route authorisation, and static file serving.
+   - `auth.py`: OTP-verified citizen tokens, officer passwords/sign-in, phone hashing. Stdlib only.
+   - `intake.py`: Intake state machine ("ask only when needed"), persisted per session.
+   - `governance.py`: Audit-chain, sensitivity, status machine, SLA/escalation, de-dup, retention.
+   - `directory.py`: District → ULB → ward directory for Tamil Nadu. No dependencies; safe to import anywhere.
    - `llm_gateway.py`: Abstraction to call a local mock LLM or the Gemini pool.
    - `mock_llm.py`: Deterministic mock LLM used when no live key is present.
-   - `config.py`: City data (wards, departments, SLAs) and model pool limits.
+   - `config.py`: Runtime settings, categories/departments/SLAs, and model pool limits.
    - `db.py`, `schemas.py`, `seed.py`: DB models, Pydantic schemas, and seed helpers.
 
-2. Frontend: `frontend/citizen.html`, `frontend/admin.html` — single-file static pages that talk to the backend API.
+2. Frontend: `frontend/citizen.html`, `frontend/admin.html` — single-file static pages that talk to the backend API. Both hold a bearer token (the citizen app in memory, the console in `sessionStorage`) and send it as `Authorization: Bearer …`. Ward and category lists are fetched from `GET /api/v1/directory` rather than hardcoded.
 
-3. Tests: `tests/test_core.py` — run with:
+3. Tests: `backend/tests/test_core.py` — run with:
 
 ```bash
-cd backend && LLM_MODE=mock python -m pytest -q
+python -m pip install -r backend/requirements.txt pytest httpx
+python -m pytest backend/tests -q
 ```
+
+The test module sets `LLM_MODE=mock`, its own `DB_URL`, and a fixed `SECRET_KEY`, so no network and no ambient environment are needed.
 
 **Environment variables and config**
 
-- `.env` (read at runtime):
+- `.env` (read at runtime — see `.env.example` for the annotated full list):
   - `GEMINI_API_KEY` — when empty, the system runs in deterministic mock mode.
   - `LLM_MODE` — `auto | mock | live` (the app chooses behavior; tests may set `LLM_MODE=mock`).
+  - `SECRET_KEY` — **set this before any real deployment.** Signs citizen/officer session tokens and keys the reporter-phone hash. Unset, the app warns and generates an ephemeral key, so sessions break on restart and across workers.
+  - `DEMO_MODE` — `1` echoes the OTP in the API response and seeds officers with the password `demo1234`. Set to `0` for anything holding real citizen data.
+  - `CORS_ORIGINS` — comma-separated allowed browser origins; `*` is demo-only.
   - `DB_URL` — default: `sqlite:///./nagar_kuraiteer.db` for local dev.
   - `QUESTION_BUDGET` — number of follow-up questions the intake engine may ask (default 3).
-  - `MOCK_OTP` — demo OTP for verification when SMS is mocked.
-  - `CITY_NAME`, `CITY_CODE` — city dataset in `app/config.py` ties to these values.
+  - `DEDUP_WINDOW_DAYS` — how long an open grievance shadows new ones in the same ward+category.
+  - `SLA_WORKING_DAYS_ONLY`, `SLA_EXTRA_HOLIDAYS` — the TN working calendar the SLA clock runs on.
+  - `PII_RETENTION_DAYS` — days after closure before the reporter identifier is erased.
+  - `CITY_NAME`, `CITY_CODE`, `DEFAULT_DISTRICT` — this deployment's home ULB; `CITY_CODE` must be a code from `app/directory.py`.
 
-Note: `.env` is in `.gitignore` to avoid leaking keys. Keep real keys out of commits.
+Note: `.env` is in `.gitignore` to avoid leaking keys. Keep real keys out of commits — and never commit a `SECRET_KEY`.
 
 **Mock vs Live behavior**
 
@@ -88,16 +98,22 @@ LLM_MODE=mock python -m pytest -q
 
 **Adding or onboarding a new city**
 
-- City-specific data lives in `backend/app/config.py`. Update the wards, departments, and SLA mapping there.
-- No code compilation needed; restart the server to pick up the new config.
+- Add the ULB (and optionally its ward list) to `ULBS` / `_WARDS` in `backend/app/directory.py`. A ULB with no wards mapped is still fully usable: citizens file against a landmark and the grievance routes to the department head instead of a ward officer.
+- Set `CITY_CODE`, `CITY_NAME` and `DEFAULT_DISTRICT` for that deployment, then seed its officers.
+- Departments and SLA days are statewide and live in `CATEGORIES` in `backend/app/config.py`.
+- No code changes and no compilation; restart the server to pick up the new config.
 
 **Database**
 
 - Default: local SQLite controlled by `DB_URL`.
-- For prod or multi-node setups, swap `DB_URL` to a server DB and update DB initialization accordingly.
+- `init_db()` runs an additive migration on startup for SQLite: new nullable columns are `ALTER`ed into existing tables rather than requiring the database to be dropped. On a server RDBMS, manage schema changes with a real migration tool instead — `_add_missing_columns` deliberately no-ops there.
+- Conversation state and OTP challenges are stored in the database (`intake_sessions`, `otp_challenges`), so the app is safe to run behind multiple uvicorn workers.
+- For prod or multi-node setups, swap `DB_URL` to a server DB and make sure every worker shares the same `SECRET_KEY`.
 
 **Logging and troubleshooting**
 
+- Every response carries an `X-Request-ID` (echoed from the request if supplied), and each request is logged as a single JSON line with method, path, status and duration. No personal data is written to logs.
+- `401` on the console means the officer token expired — sign in again. `403` means the role is right but the record is outside its jurisdiction or clearance.
 - Check backend logs (console) for errors and model gateway throttling logic.
 - If the LLM returns errors or 429s, the gateway has cooldowns and fallbacks — check `llm_gateway.py`.
 - For audit-chain issues, inspect the append-only records in the DB via `db.py` helpers.

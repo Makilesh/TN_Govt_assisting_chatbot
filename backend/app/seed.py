@@ -1,10 +1,23 @@
 """Seed officers (one per role) and demo grievances that make every governance
-feature visible in a 90-second demo."""
+feature visible in a 90-second demo.
+
+Officer accounts now carry a password. In demo mode they all get the same
+well-known one so the console is walk-up usable; with DEMO_MODE off, each
+account is created with a random password that is printed once and never
+recoverable — which is the behaviour a real onboarding needs.
+"""
 from __future__ import annotations
 import datetime as dt
+import secrets
 from .db import SessionLocal, Officer, Grievance, init_db, now
-from . import governance as gov
-from . import config
+from . import auth, config, governance as gov
+
+DEMO_PASSWORD = "demo1234"
+
+
+def _password() -> tuple[str, str]:
+    plain = DEMO_PASSWORD if config.DEMO_MODE else secrets.token_urlsafe(12)
+    return plain, auth.hash_password(plain)
 
 
 def run():
@@ -13,25 +26,30 @@ def run():
     if db.query(Officer).count() > 0:
         db.close(); return "already-seeded"
 
-    officers = [
-        Officer(id="OFF-WARD42", name="R. Anitha", role="ward_officer",
-                department="Street Lighting Wing", ward="Gandhipuram (Ward 42)"),
-        Officer(id="OFF-WARD55", name="K. Murugan", role="ward_officer",
-                department="Solid Waste Management", ward="R.S. Puram (Ward 55)"),
-        Officer(id="OFF-SWM", name="S. Devi", role="dept_head", department="Solid Waste Management"),
-        Officer(id="OFF-CMSR", name="P. Rajan", role="commissioner"),
-        Officer(id="OFF-COLL", name="Dr. Meena IAS", role="collector"),
-        Officer(id="OFF-CMCELL", name="CM Cell Desk", role="cm_cell"),
-        Officer(id="OFF-AUDIT", name="Vigilance Audit", role="auditor"),
+    district = config.DEFAULT_DISTRICT
+    specs = [
+        ("OFF-WARD42", "R. Anitha", "ward_officer", "Street Lighting Wing", district, "Gandhipuram (Ward 42)"),
+        ("OFF-WARD55", "K. Murugan", "ward_officer", "Solid Waste Management", district, "R.S. Puram (Ward 55)"),
+        ("OFF-SWM", "S. Devi", "dept_head", "Solid Waste Management", district, None),
+        ("OFF-CMSR", "P. Rajan", "commissioner", None, district, None),
+        ("OFF-COLL", "Dr. Meena IAS", "collector", None, district, None),
+        ("OFF-CMCELL", "CM Cell Desk", "cm_cell", None, None, None),   # statewide
+        ("OFF-AUDIT", "Vigilance Audit", "auditor", None, None, None),  # statewide, read-only
     ]
-    db.add_all(officers); db.commit()
+    issued = []
+    for oid, name, role, dept, dist, ward in specs:
+        plain, hashed = _password()
+        db.add(Officer(id=oid, name=name, role=role, department=dept,
+                       district=dist, ward=ward, password_hash=hashed, active=True))
+        issued.append((oid, role, plain))
+    db.commit()
 
     # 1) Open streetlight in Gandhipuram → triggers the LIVE de-dup flow in the demo.
     gov.file_grievance(db, reporter_phone="9000000001", ui_language="ta",
                        category="streetlight", ward="Gandhipuram (Ward 42)", landmark="near bus stop",
                        description_raw="தெருவிளக்கு 3 நாட்களாக எரியவில்லை",
                        description_clean="Streetlight not working for 3 days", severity="high",
-                       sensitivity="normal")
+                       sensitivity="normal", language_detected="ta")
 
     # 2) Garbage in R.S.Puram, back-dated so it is ALREADY breaching SLA → escalation demo.
     g2 = gov.file_grievance(db, reporter_phone="9000000002", ui_language="en",
@@ -51,7 +69,10 @@ def run():
                        sensitivity="sensitive")
 
     db.close()
-    return "seeded"
+    if config.DEMO_MODE:
+        return f"seeded (demo officer password for every account: {DEMO_PASSWORD})"
+    lines = "\n".join(f"  {oid:12} {role:12} {pw}" for oid, role, pw in issued)
+    return "seeded — record these passwords now, they are not stored:\n" + lines
 
 
 if __name__ == "__main__":

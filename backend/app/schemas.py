@@ -67,22 +67,43 @@ class IntakeMessageIn(BaseModel):
 class ConfirmIn(BaseModel):
     session_id: str
     ui_language: Literal["ta", "en"] = "en"
-    reporter_phone: str
+    # NOTE: reporter_phone is accepted for backwards compatibility with older
+    # clients and then IGNORED. The reporter is whoever holds the verified
+    # session token — a body field would let anyone file in anyone's name.
+    reporter_phone: Optional[str] = None
     category: Category
     ward: Optional[str] = None
     landmark: Optional[str] = None
-    description: str
+    description: str = Field(min_length=1, max_length=4000)
     severity: Severity = Severity.medium
+    ulb_code: Optional[str] = None
     gps: Optional[dict] = None
     add_support_to: Optional[str] = None  # existing grievance id when co-reporting
     bypass_dedup: Optional[bool] = False
-
+    consent_given: bool = True           # DPDP Act 2023 — explicit, per filing
+    idempotency_key: Optional[str] = Field(default=None, max_length=80)
 
 
 class OtpIn(BaseModel):
-    phone: str
+    phone: str = Field(min_length=6, max_length=20)
 
 
 class OtpVerifyIn(BaseModel):
-    phone: str
-    code: str
+    phone: str = Field(min_length=6, max_length=20)
+    code: str = Field(min_length=4, max_length=10)
+
+
+class OfficerLoginIn(BaseModel):
+    officer_id: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class FeedbackIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: str = Field(default="", max_length=2000)
+
+
+class AdminUpdateIn(BaseModel):
+    status: Optional[str] = None
+    officer_id: Optional[str] = None
+    note: Optional[str] = Field(default=None, max_length=2000)

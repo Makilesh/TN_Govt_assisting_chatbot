@@ -4,11 +4,15 @@ Everything a deployment would change lives here or in env vars — no city data 
 model limits are hardcoded inside business logic.
 """
 from __future__ import annotations
-import os
+import os, secrets, warnings
 from dataclasses import dataclass, field
 from dotenv import load_dotenv
 
 load_dotenv()
+
+
+def _flag(name: str, default: str = "0") -> bool:
+    return os.getenv(name, default).strip().lower() in ("1", "true", "yes", "on")
 
 
 # ----------------------------------------------------------------------------
@@ -21,8 +25,87 @@ LLM_MODE = os.getenv("LLM_MODE", "auto")  # auto | mock | live
 DB_URL = os.getenv("DB_URL", "sqlite:///./nagar_kuraiteer.db")
 QUESTION_BUDGET = int(os.getenv("QUESTION_BUDGET", "3"))
 MOCK_OTP = os.getenv("MOCK_OTP", "123456")
+
+# The deployment's home district / ULB. A statewide rollout runs one process per
+# state and stamps every grievance with its own district+ULB (see directory.py);
+# these are only the defaults used when the citizen's area cannot be resolved.
 CITY_NAME = os.getenv("CITY_NAME", "Coimbatore")
 CITY_CODE = os.getenv("CITY_CODE", "CBE")
+DEFAULT_DISTRICT = os.getenv("DEFAULT_DISTRICT", "Coimbatore")
+
+# ----------------------------------------------------------------------------
+# Security. SECRET_KEY signs citizen/officer session tokens and hashes the
+# reporter phone number at rest. It MUST be set in any real deployment — an
+# ephemeral key means every restart invalidates live sessions and makes the
+# phone-number hashes unjoinable across restarts.
+# ----------------------------------------------------------------------------
+SECRET_KEY = os.getenv("SECRET_KEY", "").strip()
+if not SECRET_KEY:
+    SECRET_KEY = secrets.token_urlsafe(48)
+    warnings.warn(
+        "SECRET_KEY is not set — generated an ephemeral one. Sessions will not "
+        "survive a restart and will not work across multiple workers. Set "
+        "SECRET_KEY in the environment before deploying.",
+        RuntimeWarning, stacklevel=2,
+    )
+
+# DEMO_MODE relaxes exactly two things, both of which must be off in production:
+#   * /auth/request-otp echoes the OTP back in the response,
+#   * seeded officers get well-known demo passwords.
+DEMO_MODE = _flag("DEMO_MODE", "1")
+
+CITIZEN_TOKEN_TTL_MIN = int(os.getenv("CITIZEN_TOKEN_TTL_MIN", "120"))
+OFFICER_TOKEN_TTL_MIN = int(os.getenv("OFFICER_TOKEN_TTL_MIN", "480"))
+OTP_TTL_MIN = int(os.getenv("OTP_TTL_MIN", "5"))
+OTP_MAX_ATTEMPTS = int(os.getenv("OTP_MAX_ATTEMPTS", "5"))
+# Per-phone OTP send throttle: at most N requests per window.
+OTP_MAX_SENDS = int(os.getenv("OTP_MAX_SENDS", "5"))
+OTP_SEND_WINDOW_MIN = int(os.getenv("OTP_SEND_WINDOW_MIN", "15"))
+
+# Browser origins allowed to call the API. Comma-separated; "*" only for demo.
+CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
+
+# ----------------------------------------------------------------------------
+# Retention / data protection (DPDP Act 2023)
+# ----------------------------------------------------------------------------
+# Closed grievances keep their record forever (government record), but the
+# personal identifier is erasable after this many days — see governance.purge_pii.
+PII_RETENTION_DAYS = int(os.getenv("PII_RETENTION_DAYS", "365"))
+
+# ----------------------------------------------------------------------------
+# Intake session / dedup tuning
+# ----------------------------------------------------------------------------
+SESSION_TTL_MIN = int(os.getenv("SESSION_TTL_MIN", "60"))
+# A grievance only shadows a new one if it was filed within this many days.
+# Without a window, one open streetlight ticket blocks that ward forever.
+DEDUP_WINDOW_DAYS = int(os.getenv("DEDUP_WINDOW_DAYS", "14"))
+
+# ----------------------------------------------------------------------------
+# SLA calendar. Tamil Nadu government offices work Mon-Sat; SLA clocks must not
+# burn down on a Sunday or a declared holiday, otherwise Pongal week manufactures
+# a wave of false breaches that the escalation ladder then acts on.
+# ----------------------------------------------------------------------------
+SLA_WORKING_DAYS_ONLY = _flag("SLA_WORKING_DAYS_ONLY", "1")
+SLA_WEEKLY_OFF = {6}  # Python weekday(): 6 = Sunday
+# Fixed-date TN public holidays (MM-DD). Movable feasts (Deepavali, Bakrid,
+# Ramzan, Ayudha Pooja) shift each year and are appended via SLA_EXTRA_HOLIDAYS
+# as full YYYY-MM-DD dates when the state gazette publishes them.
+SLA_FIXED_HOLIDAYS = {
+    "01-01",  # New Year
+    "01-14", "01-15", "01-16", "01-17",  # Pongal / Thiruvalluvar / Uzhavar Thirunal
+    "01-26",  # Republic Day
+    "04-14",  # Tamil New Year / Ambedkar Jayanti
+    "05-01",  # May Day
+    "08-15",  # Independence Day
+    "10-02",  # Gandhi Jayanti
+    "12-25",  # Christmas
+}
+SLA_EXTRA_HOLIDAYS = {
+    d.strip() for d in os.getenv("SLA_EXTRA_HOLIDAYS", "").split(",") if d.strip()
+}
+# High-severity grievances (live wire, open manhole, sewage overflow) get a
+# shortened clock — a 7-day road SLA is the wrong promise for a danger report.
+SLA_HIGH_SEVERITY_FACTOR = float(os.getenv("SLA_HIGH_SEVERITY_FACTOR", "0.5"))
 
 
 def llm_is_live() -> bool:
@@ -59,7 +142,8 @@ GEMINI_POOL: list[ModelCfg] = [
 ]
 
 # ----------------------------------------------------------------------------
-# Pilot-city directory: wards, category -> department + SLA, escalation ladder.
+# Category -> department + SLA, escalation ladder, sensitivity vocabulary.
+# The ward/ULB/district directory lives in directory.py.
 # ----------------------------------------------------------------------------
 CATEGORIES = {
     "streetlight":  {"ta": "தெருவிளக்கு",        "en": "Streetlight",        "dept": "Street Lighting Wing",       "sla_days": 3},
@@ -71,44 +155,15 @@ CATEGORIES = {
     "other":        {"ta": "மற்றவை",             "en": "Other",               "dept": "Public Grievance Cell",      "sla_days": 5},
 }
 
-WARDS = [
-    "Gandhipuram (Ward 42)",
-    "R.S. Puram (Ward 55)",
-    "Peelamedu (Ward 71)",
-    "Saibaba Colony (Ward 49)",
-    "Singanallur (Ward 89)",
-    "Ukkadam (Ward 20)",
-    # Coimbatore zone-wise wards
-    "Thudiyalur (Wards 1, 2)",
-    "Saravanampatti (Wards 3, 4)",
-    "Keeranatham (Ward 4)",
-    "Chinnavedampatti (Ward 27)",
-    "Ganapathy (Wards 28, 29)",
-    "Sivanandha Colony (Ward 40)",
-    "Saibaba Colony (Wards 42, 43)",
-    "R.S. Puram (Wards 46, 47)",
-    "Town Hall (Ward 80)",
-    "Ukkadam (Ward 81)",
-    "Selvapuram (Ward 82)",
-    "Race Course (Ward 83)",
-    "Ramanathapuram (Ward 67)",
-    "Singanallur (Wards 63, 64)",
-    "Peelamedu (Wards 56, 57, 58)",
-    "Hope College (Ward 58)",
-    "Civil Aerodrome (Ward 59)",
-    "Avinashi Road (East Stretch - Wards 60, 61, 62)",
-    "Ondipudur (Ward 69)",
-    "Podanur (Wards 92, 93)",
-    "Sundarapuram (Ward 95)",
-    "Kuniyamuthur (Wards 96, 97)",
-    "Madukkarai (Ward 100)",
-    "Other / Not Listed"
-]
-
-
 # Escalation ladder — each level is a role that owns the grievance if the
 # previous level breaches SLA. Roles map to Officer.role in the DB.
 ESCALATION_LADDER = ["ward_officer", "dept_head", "commissioner", "collector", "cm_cell"]
+
+# Roles cleared to see a sensitive grievance (which typically names an official).
+SENSITIVE_CLEARED_ROLES = ("collector", "cm_cell", "auditor")
+
+# Roles that may only read — never mutate a grievance.
+READ_ONLY_ROLES = ("auditor",)
 
 # Topics that make a grievance sensitive -> restricted visibility + special routing.
 SENSITIVE_KEYWORDS = [
@@ -119,3 +174,9 @@ SENSITIVE_KEYWORDS = [
     # Tamil
     "லஞ்சம்", "ஊழல்", "மிரட்டல்", "தாக்குதல்", "பாதுகாப்பு", "பெண்", "சாதி", "பணம் கேட்டார்",
 ]
+
+# Backwards-compatible alias: the pilot ULB's ward list. Anything statewide
+# should go through directory.wards_for(ulb) instead.
+from .directory import wards_for as _wards_for  # noqa: E402
+
+WARDS = _wards_for(CITY_CODE)

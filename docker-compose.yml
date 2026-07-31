@@ -5,3 +5,9 @@ services:
     environment:
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - LLM_MODE=${LLM_MODE:-auto}
+      # Signs session tokens and keys the reporter-phone hash. Left unset the
+      # app warns and uses an ephemeral key, so every restart signs users out.
+      - SECRET_KEY=${SECRET_KEY:-}
+      # 1 = echo the OTP on screen and seed well-known officer passwords.
+      - DEMO_MODE=${DEMO_MODE:-1}
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
