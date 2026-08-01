@@ -195,7 +195,11 @@ async function load(){
     <div class="stat"><div class="n">${s.data.resolved}</div><div class="l">Resolved</div></div>
     <div class="stat breach"><div class="n">${s.data.breached}</div><div class="l">SLA breached</div></div>
     <div class="stat sens"><div class="n">${s.data.sensitive}</div><div class="l">Sensitive 🔒</div></div>
-    <div class="stat"><div class="n">${s.data.avg_rating ?? '—'}</div><div class="l">Avg citizen rating</div></div>`;
+    <div class="stat"><div class="n">${s.data.avg_rating ?? '—'}</div><div class="l">Avg citizen rating</div></div>
+    ${s.data.pending_notifications===undefined ? '' : `
+    <div class="stat"><div class="n">${s.data.pending_notifications}</div><div class="l">SMS awaiting delivery</div></div>
+    <div class="stat ${s.data.audit_chain_breaks?'breach':''}"><div class="n">${s.data.audit_chain_breaks}</div>
+      <div class="l">Audit chain breaks</div></div>`}`;
 
   const byDist = s.data.by_district || {};
   document.getElementById('distRows').innerHTML = Object.keys(byDist).sort().map(d=>

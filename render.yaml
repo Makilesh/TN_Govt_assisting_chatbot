@@ -29,3 +29,32 @@ services:
       # this same origin, so it only needs widening for an external client.
       - key: CORS_ORIGINS
         sync: false
+      # Shared secret for POST /api/v1/system/jobs, called by the cron service
+      # below. Set the same value on both services.
+      - key: SYSTEM_TOKEN
+        sync: false
+
+  # Escalation, SMS delivery, the audit sweep and retention have to run whether
+  # or not an officer remembers to click anything.
+  #
+  # This cron calls the web service over HTTP rather than running `python -m
+  # app.jobs` directly, because on SQLite each Render service has its own disk —
+  # a CLI run here would operate on an empty database. Use the CLI form instead
+  # when DB_URL points at a shared database that both services can reach.
+  - type: cron
+    name: nagar-kuraiteer-jobs
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    schedule: "0 * * * *"
+    dockerCommand: >
+      python -c "import os,urllib.request as u;
+      r=u.Request(os.environ['JOBS_URL'], method='POST',
+      headers={'X-System-Token': os.environ['SYSTEM_TOKEN']});
+      print(u.urlopen(r, timeout=120).read().decode())"
+    envVars:
+      - key: JOBS_URL
+        value: https://nagar-kuraiteer.onrender.com/api/v1/system/jobs
+      - key: SYSTEM_TOKEN
+        sync: false

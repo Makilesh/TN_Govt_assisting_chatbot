@@ -121,7 +121,12 @@ def _merge(acc: Accum, ext: Extraction) -> None:
     if ext.sub_category: acc.sub_category = ext.sub_category
     if ext.description_clean: acc.description_clean = ext.description_clean
     if ext.severity: acc.severity = ext.severity.value
-    if ext.language_detected: acc.language_detected = ext.language_detected
+    # Once a citizen has written in Tamil, a one-word Latin-script answer to
+    # "which ward?" does not make them an English speaker. Keep the first
+    # non-English detection — it decides the language of every SMS they get.
+    if ext.language_detected and (acc.language_detected == "en"
+                                  or ext.language_detected != "en"):
+        acc.language_detected = ext.language_detected
     if ext.location.ward: acc.ward = ext.location.ward
     if ext.location.landmark: acc.landmark = ext.location.landmark
     if ext.location.address_text: acc.address_text = ext.location.address_text

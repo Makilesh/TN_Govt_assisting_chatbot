@@ -14,9 +14,14 @@ identity inside that token and never against a body field. An officer logs in
 with a password and receives a token carrying the role, district and ward read
 from their DB record — the client cannot state its own authority.
 
-Stdlib only (hmac / hashlib / secrets): no new dependency, and nothing here
-needs to be swapped when the state fronts this with its own SSO — replace
-`issue_officer_token` with the identity provider's assertion and the rest holds.
+Tokens, hashing and passwords are stdlib (hmac / hashlib / secrets). The one
+exception is the encrypted contact detail carried in a citizen token, which
+delegates to `crypto.py` — see that module for why a reversible copy of the
+phone number has to exist at all.
+
+Nothing here needs to be swapped when the state fronts this with its own SSO —
+replace `issue_officer_token` with the identity provider's assertion and the
+rest holds.
 """
 from __future__ import annotations
 import base64, hashlib, hmac, json, secrets, time
@@ -24,7 +29,7 @@ from typing import Any
 
 from fastapi import Header, HTTPException
 
-from . import config
+from . import config, crypto
 
 _PBKDF2_ROUNDS = 200_000
 
@@ -137,11 +142,15 @@ def verify_password(password: str, stored: str | None) -> bool:
 # Identities
 # ---------------------------------------------------------------------------
 class Citizen:
-    __slots__ = ("phone_hash", "last4")
+    __slots__ = ("phone_hash", "last4", "contact_enc")
 
-    def __init__(self, phone_hash: str, last4: str):
+    def __init__(self, phone_hash: str, last4: str, contact_enc: str | None = None):
         self.phone_hash = phone_hash
         self.last4 = last4
+        # Encrypted destination for SMS, carried from OTP verification — the
+        # only moment the platform legitimately holds the plaintext number.
+        # Copied onto the grievance so the delivery job can reach the citizen.
+        self.contact_enc = contact_enc
 
 
 class OfficerIdentity:
@@ -168,7 +177,8 @@ class OfficerIdentity:
 
 def issue_citizen_token(phone: str) -> str:
     return issue_token(
-        {"typ": "citizen", "sub": hash_phone(phone), "l4": phone_last4(phone)},
+        {"typ": "citizen", "sub": hash_phone(phone), "l4": phone_last4(phone),
+         "c": crypto.encrypt(normalize_phone(phone))},
         config.CITIZEN_TOKEN_TTL_MIN,
     )
 
@@ -185,14 +195,14 @@ def current_citizen(authorization: str | None = Header(default=None)) -> Citizen
     claims = read_token(_bearer(authorization))
     if not claims or claims.get("typ") != "citizen":
         raise HTTPException(401, "Phone not verified — request an OTP first")
-    return Citizen(claims["sub"], claims.get("l4", ""))
+    return Citizen(claims["sub"], claims.get("l4", ""), claims.get("c"))
 
 
 def optional_citizen(authorization: str | None = Header(default=None)) -> Citizen | None:
     claims = read_token(_bearer(authorization))
     if not claims or claims.get("typ") != "citizen":
         return None
-    return Citizen(claims["sub"], claims.get("l4", ""))
+    return Citizen(claims["sub"], claims.get("l4", ""), claims.get("c"))
 
 
 def current_officer(authorization: str | None = Header(default=None)) -> OfficerIdentity:

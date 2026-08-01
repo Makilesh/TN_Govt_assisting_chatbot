@@ -56,6 +56,10 @@ class Grievance(Base):
     # Reporter identity — keyed hash + last four digits only. See auth.hash_phone.
     reporter_phone_hash: Mapped[str] = mapped_column(String, index=True)
     reporter_last4: Mapped[str] = mapped_column(String, default="")
+    # Encrypted copy of the number, readable only by the notification job so the
+    # platform can keep its "you will receive SMS updates" promise. Erased by
+    # the retention job at the same time as the hash. See crypto.py.
+    reporter_contact_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     consent_given: Mapped[bool] = mapped_column(Boolean, default=True)
     gps_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
     gps_lng: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -145,6 +149,28 @@ class OtpChallenge(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     sends: Mapped[int] = mapped_column(Integer, default=0)
     window_start: Mapped[dt.datetime] = mapped_column(DateTime, default=now)
+
+
+class Notification(Base):
+    """Outbox for citizen messages.
+
+    Queued rather than sent inline so a gateway outage becomes a retry instead
+    of a broken promise, and so every message the state sent a citizen is on the
+    record. The destination is never stored here — it is read from the
+    grievance's encrypted contact at send time, which means a purged grievance
+    automatically stops being contactable.
+    """
+    __tablename__ = "notifications"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    grievance_id: Mapped[str] = mapped_column(ForeignKey("grievances.id"), index=True)
+    event: Mapped[str] = mapped_column(String)        # filed|status|escalated|resolved
+    language: Mapped[str] = mapped_column(String, default="en")
+    body: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String, default="pending", index=True)  # pending|sent|failed
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=now, index=True)
+    sent_at: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class IntakeSession(Base):

@@ -22,10 +22,13 @@ cp .env.example .env   # or edit .env directly
 
 1. Backend code: `backend/app/*.py` — main app logic lives here:
    - `main.py`: FastAPI entrypoint, route authorisation, and static file serving.
-   - `auth.py`: OTP-verified citizen tokens, officer passwords/sign-in, phone hashing. Stdlib only.
+   - `auth.py`: OTP-verified citizen tokens, officer passwords/sign-in, phone hashing.
    - `intake.py`: Intake state machine ("ask only when needed"), persisted per session.
    - `governance.py`: Audit-chain, sensitivity, status machine, SLA/escalation, de-dup, retention.
    - `directory.py`: District → ULB → ward directory for Tamil Nadu. No dependencies; safe to import anywhere.
+   - `notify.py`: Citizen SMS outbox — message templates in Tamil and English, retry policy, pluggable gateway adapter.
+   - `crypto.py`: Fernet encryption for the one field that must be readable again (the citizen's number, so status SMS can be sent).
+   - `jobs.py`: The scheduled run — escalation, delivery, session sweep, audit verification, retention. `python -m app.jobs`.
    - `llm_gateway.py`: Abstraction to call a local mock LLM or the Gemini pool.
    - `mock_llm.py`: Deterministic mock LLM used when no live key is present.
    - `config.py`: Runtime settings, categories/departments/SLAs, and model pool limits.
@@ -55,13 +58,16 @@ The test module sets `LLM_MODE=mock`, its own `DB_URL`, and a fixed `SECRET_KEY`
   - `DEDUP_WINDOW_DAYS` — how long an open grievance shadows new ones in the same ward+category.
   - `SLA_WORKING_DAYS_ONLY`, `SLA_EXTRA_HOLIDAYS` — the TN working calendar the SLA clock runs on.
   - `PII_RETENTION_DAYS` — days after closure before the reporter identifier is erased.
+  - `NOTIFY_ENABLED`, `NOTIFY_SENDER`, `NOTIFY_MAX_ATTEMPTS` — citizen SMS. `console` logs, `none` disables, or the name a real gateway registers with `notify.register_sender()`.
+  - `SYSTEM_TOKEN` — shared secret for `POST /api/v1/system/jobs`. Empty means the route returns 404.
+  - `INTAKE_MAX_MESSAGES_PER_HOUR` — per-citizen ceiling on intake turns (each one is an LLM call).
   - `CITY_NAME`, `CITY_CODE`, `DEFAULT_DISTRICT` — this deployment's home ULB; `CITY_CODE` must be a code from `app/directory.py`.
 
 Note: `.env` is in `.gitignore` to avoid leaking keys. Keep real keys out of commits — and never commit a `SECRET_KEY`.
 
 **Mock vs Live behavior**
 
-- Mock: With no `GEMINI_API_KEY` or `LLM_MODE=mock`, the app uses `mock_llm.py` and mocked SMS. This is deterministic and ideal for development and demos.
+- Mock: With no `GEMINI_API_KEY` or `LLM_MODE=mock`, the app uses `mock_llm.py`, and SMS is written to the log instead of a gateway (`NOTIFY_SENDER=console`). This is deterministic and ideal for development and demos.
 - Live: Provide `GEMINI_API_KEY` and set `LLM_MODE=live` (or `auto` with a valid key). The gateway rotates across the model pool with rate-limit handling.
 
 **What has been added in this repo**
@@ -69,8 +75,8 @@ Note: `.env` is in `.gitignore` to avoid leaking keys. Keep real keys out of com
 - Project scaffold and run scripts: `run.sh`, `Dockerfile`, `docker-compose.yml`.
 - Backend implementation: `backend/app/*.py` (intake, governance, llm gateway, mock logic, DB helpers).
 - Frontend static demo pages: `frontend/citizen.html`, `frontend/admin.html`.
-- Tests: `tests/test_core.py` with core unit tests for intake and governance behavior.
-- Configuration: `app/config.py` contains ward/department/SLA sample data for Coimbatore.
+- Tests: `backend/tests/test_core.py` covering intake, governance, authorisation, notifications and scheduled maintenance; CI runs them on every push (`.github/workflows/ci.yml`).
+- Configuration: `app/config.py` holds runtime settings and department/SLA data; `app/directory.py` holds the statewide district/ULB/ward directory.
 - `BUILD_PHASES.md` and `README.md` with architecture and demo script.
 
 **Development workflow (recommended)**
@@ -109,6 +115,36 @@ LLM_MODE=mock python -m pytest -q
 - `init_db()` runs an additive migration on startup for SQLite: new nullable columns are `ALTER`ed into existing tables rather than requiring the database to be dropped. On a server RDBMS, manage schema changes with a real migration tool instead — `_add_missing_columns` deliberately no-ops there.
 - Conversation state and OTP challenges are stored in the database (`intake_sessions`, `otp_challenges`), so the app is safe to run behind multiple uvicorn workers.
 - For prod or multi-node setups, swap `DB_URL` to a server DB and make sure every worker shares the same `SECRET_KEY`.
+
+**Wiring a real SMS gateway**
+
+`notify.py` ships a `console` adapter that logs the message. To send for real,
+register the provider once at startup and point `NOTIFY_SENDER` at it:
+
+```python
+from app import notify
+
+def send_via_provider(phone: str, body: str) -> None:
+    ...  # raise on failure; the outbox retries up to NOTIFY_MAX_ATTEMPTS
+
+notify.register_sender("tnsms", send_via_provider)   # then NOTIFY_SENDER=tnsms
+```
+
+Nothing else changes: the outbox, retries, language selection and the retention
+rule that stops contacting purged citizens all stay as they are.
+
+**Scheduled maintenance**
+
+Escalation, delivery, the audit sweep and retention must run without a human:
+
+```bash
+cd backend && python -m app.jobs          # shared-database deployments
+# or, when each service has its own disk (SQLite on Render):
+curl -X POST -H "X-System-Token: $SYSTEM_TOKEN" https://<host>/api/v1/system/jobs
+```
+
+The CLI exits non-zero if any audit chain fails to verify, so a cron failure
+alert doubles as a tamper alarm.
 
 **Logging and troubleshooting**
 

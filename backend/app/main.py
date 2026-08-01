@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import os
 import secrets
 import time
 import uuid
@@ -27,7 +28,7 @@ from sqlalchemy.orm import Session as OrmSession
 
 from .db import (SessionLocal, Grievance, AuditEvent, Officer, Feedback,
                  OtpChallenge, init_db, now, ist_iso)
-from . import auth, config, directory
+from . import auth, config, directory, jobs, notify
 from . import governance as gov
 from . import intake as intake_engine
 from .llm_gateway import POOL
@@ -35,6 +36,26 @@ from .schemas import (IntakeMessageIn, ConfirmIn, OtpIn, OtpVerifyIn,
                       OfficerLoginIn, FeedbackIn, AdminUpdateIn)
 
 log = logging.getLogger("nagar_kuraiteer")
+
+
+def _setup_logging() -> None:
+    """Give this app's logger its own handler.
+
+    uvicorn configures only its own loggers and leaves the root logger without
+    one, so anything we emit below WARNING is silently discarded — which meant
+    the request trace and the record of every SMS sent to a citizen existed in
+    the code and nowhere in the output.
+    """
+    app_log = logging.getLogger("nagar_kuraiteer")
+    if not app_log.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s %(name)s %(message)s"))
+        app_log.addHandler(handler)
+    app_log.setLevel(os.getenv("LOG_LEVEL", "INFO").upper())
+    app_log.propagate = False
+
+
+_setup_logging()
 
 app = FastAPI(title="Nagar Kuraiteer — Civic Grievance Platform")
 # A wildcard origin on a government API means any page on the internet can drive
@@ -83,7 +104,11 @@ _HITS: dict[str, deque[float]] = defaultdict(deque)
 
 
 def rate_limit(request: Request, bucket: str, limit: int, window_s: int) -> None:
-    key = f"{bucket}:{request.client.host if request.client else 'unknown'}"
+    rate_limit_key(f"{bucket}:{request.client.host if request.client else 'unknown'}",
+                   limit, window_s)
+
+
+def rate_limit_key(key: str, limit: int, window_s: int) -> None:
     cutoff = time.time() - window_s
     if len(_HITS) > 10_000:  # bound the map: a long-lived process sees many IPs
         for stale in [k for k, v in _HITS.items() if not v or v[-1] < cutoff]:
@@ -211,6 +236,10 @@ _intake_calls = 0
 @app.post("/api/v1/intake/message")
 def intake_message(body: IntakeMessageIn, citizen: auth.Citizen = Depends(auth.current_citizen)):
     global _intake_calls
+    # Each turn is an LLM call billed to the state. Verifying a phone number
+    # should not buy an unbounded budget.
+    rate_limit_key(f"intake:{citizen.phone_hash}",
+                   config.INTAKE_MAX_MESSAGES_PER_HOUR, 3600)
     _intake_calls += 1
     if _intake_calls % 200 == 0:
         intake_engine.sweep_sessions()
@@ -249,6 +278,14 @@ def file_grievance(body: ConfirmIn, citizen: auth.Citizen = Depends(auth.current
         if parent.status not in gov.OPEN_STATES:
             raise HTTPException(400, "That grievance is already closed — please file a new one")
 
+    # What the conversation worked out — sub-category, the address the citizen
+    # actually typed, the language they wrote in — is read from the server-side
+    # session rather than trusted from the body. These columns existed from the
+    # start and were never written, so every filed grievance claimed to be in
+    # English and lost the free-text address behind the matched ward.
+    draft = intake_engine.get_session(
+        f"{citizen.phone_hash[:16]}:{body.session_id}", body.ui_language).acc
+
     dup = None
     if not body.add_support_to and not body.bypass_dedup:
         dup = gov.find_duplicate(db, body.category.value, body.ward, body.landmark, ulb_code)
@@ -258,11 +295,14 @@ def file_grievance(body: ConfirmIn, citizen: auth.Citizen = Depends(auth.current
 
     g = gov.file_grievance(
         db, reporter_phone_hash=citizen.phone_hash, reporter_last4=citizen.last4,
+        reporter_contact_enc=citizen.contact_enc,
         ui_language=body.ui_language,
         category=body.category.value, ward=body.ward, landmark=body.landmark,
         description_raw=body.description, description_clean=body.description,
-        severity=body.severity.value, sensitivity="normal", gps=body.gps,
+        severity=body.severity.value, sensitivity=draft.sensitivity, gps=body.gps,
         add_support_to=body.add_support_to, ulb_code=ulb_code,
+        sub_category=draft.sub_category, address_text=draft.address_text,
+        language_detected=draft.language_detected,
         consent_given=body.consent_given, idempotency_key=body.idempotency_key,
     )
     return _slip(g)
@@ -464,7 +504,15 @@ def oversight(district: str | None = None,
     hotspots = sorted((g for g in all_g if g.reporter_count > 1),
                       key=lambda g: g.reporter_count, reverse=True)[:20]
     ratings = db.execute(select(func.avg(Feedback.rating))).scalar()
+    # Two health numbers the CM Cell should not have to go looking for: messages
+    # the state owes citizens but has not delivered, and any grievance whose
+    # audit chain no longer verifies (which should always be zero).
+    health = {}
+    if officer.statewide:
+        health = {"pending_notifications": notify.pending_count(db),
+                  "audit_chain_breaks": len(gov.verify_all_chains(db, limit=500))}
     return {
+        **health,
         "scope": "state" if officer.statewide else (officer.district or config.DEFAULT_DISTRICT),
         "total": len(all_g),
         "open": sum(1 for g in all_g if g.status in gov.OPEN_STATES),
@@ -487,7 +535,8 @@ def run_escalation(officer: auth.OfficerIdentity = Depends(auth.current_officer)
     if officer.role not in ("commissioner", "collector", "cm_cell"):
         raise HTTPException(403, "Only the commissioner tier and above may run escalation")
     intake_engine.sweep_sessions()
-    return {"escalated": gov.escalate_overdue(db)}
+    escalated = gov.escalate_overdue(db)
+    return {"escalated": escalated, "notifications": notify.flush(db)}
 
 
 @app.post("/api/v1/admin/retention/purge")
@@ -499,6 +548,25 @@ def retention_purge(officer: auth.OfficerIdentity = Depends(auth.current_officer
     if officer.role != "cm_cell":
         raise HTTPException(403, "Only the CM Cell may run the retention job")
     return {"purged": gov.purge_pii(db), "retention_days": config.PII_RETENTION_DAYS}
+
+
+# ---------------- unattended maintenance ----------------
+@app.post("/api/v1/system/jobs")
+def system_jobs(request: Request, purge: bool = True, db: OrmSession = Depends(db_dep)):
+    """Scheduled run: escalate breaches, deliver queued messages, sweep stale
+    sessions, verify the audit chains, apply retention.
+
+    Authenticated by a shared secret rather than an officer login — a cron job
+    has no human to sign in, and reusing an officer's credentials for it would
+    put a person's name on actions they did not take. Disabled unless
+    SYSTEM_TOKEN is set.
+    """
+    if not config.SYSTEM_TOKEN:
+        raise HTTPException(404, "Not found")
+    supplied = request.headers.get("X-System-Token", "")
+    if not secrets.compare_digest(supplied, config.SYSTEM_TOKEN):
+        raise HTTPException(401, "Invalid system token")
+    return jobs.run_all(db, purge=purge)
 
 
 # ---------------- serializers ----------------

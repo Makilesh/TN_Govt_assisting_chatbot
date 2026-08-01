@@ -530,6 +530,246 @@ def test_grievance_outside_the_pilot_city_routes_to_its_own_ulb():
     assert s.acc.district == "Madurai"
 
 
+# ---------------------------------------------------------------------------
+# Citizen notifications — the app promises SMS updates, so it has to send them
+# ---------------------------------------------------------------------------
+@_pytest.fixture()
+def outbox(monkeypatch):
+    """Capture what the SMS gateway would have been handed."""
+    from app import config, notify
+    sent = []
+    notify.register_sender("test", lambda phone, body: sent.append((phone, body)))
+    monkeypatch.setattr(config, "NOTIFY_SENDER", "test")
+    return sent
+
+
+def test_filing_queues_a_message_and_it_reaches_the_citizen(outbox):
+    from app.db import SessionLocal
+    from app import governance as gov, notify
+    db = SessionLocal()
+    g = gov.file_grievance(db, reporter_phone="9812345611", ui_language="en",
+                           category="road", ward="Peelamedu (Ward 71)", landmark="a",
+                           description_raw="pothole", description_clean="pothole",
+                           severity="medium", sensitivity="normal")
+    assert notify.pending_count(db) == 1
+    assert notify.flush(db)["sent"] == 1
+    phone, body = outbox[-1]
+    assert phone == "9812345611"        # decrypted only at send time
+    assert g.id in body and "Roads Wing" in body
+    assert notify.pending_count(db) == 0
+    db.close()
+
+
+def test_message_is_written_in_the_citizens_language(outbox):
+    from app.db import SessionLocal
+    from app import governance as gov, notify
+    db = SessionLocal()
+    gov.file_grievance(db, reporter_phone="9812345612", ui_language="ta",
+                       category="garbage", ward="Peelamedu (Ward 71)", landmark="a",
+                       description_raw="குப்பை", description_clean="garbage",
+                       severity="medium", sensitivity="normal", language_detected="ta")
+    notify.flush(db)
+    assert "தங்கள் புகார்" in outbox[-1][1]
+    db.close()
+
+
+def test_status_change_and_escalation_notify_the_citizen(outbox):
+    import datetime as dt
+    from app.db import SessionLocal, Officer, now
+    from app import governance as gov, notify
+    db = SessionLocal()
+    db.add_all([
+        Officer(id="W9", name="Ward", role="ward_officer", district="Coimbatore",
+                ward="Peelamedu (Ward 71)", department="Roads Wing", active=True),
+        Officer(id="D9", name="Dept", role="dept_head", district="Coimbatore",
+                department="Roads Wing", active=True),
+    ])
+    db.commit()
+    g = gov.file_grievance(db, reporter_phone="9812345613", ui_language="en",
+                           category="road", ward="Peelamedu (Ward 71)", landmark="a",
+                           description_raw="pothole", description_clean="pothole",
+                           severity="medium", sensitivity="normal", district="Coimbatore")
+    notify.flush(db)
+    outbox.clear()
+
+    gov.set_status(db, g, "resolved", actor_id="W9", actor_role="ward_officer")
+    db.commit()
+    notify.flush(db)
+    assert "resolved" in outbox[-1][1].lower()
+
+    g.status = "assigned"
+    g.sla_due_at = now() - dt.timedelta(days=2)
+    db.commit()
+    outbox.clear()
+    gov.escalate_overdue(db)
+    notify.flush(db)
+    assert "escalated" in outbox[-1][1].lower()
+    db.close()
+
+
+def test_a_purged_citizen_is_no_longer_contactable(outbox):
+    """Retention must actually cut off contact, not just blank a column."""
+    import datetime as dt
+    from app.db import SessionLocal, Notification, now
+    from app import governance as gov, notify
+    from sqlalchemy import select
+    db = SessionLocal()
+    g = gov.file_grievance(db, reporter_phone="9812345614", ui_language="en",
+                           category="road", ward="Peelamedu (Ward 71)", landmark="a",
+                           description_raw="pothole", description_clean="pothole",
+                           severity="medium", sensitivity="normal")
+    gid = g.id
+    notify.flush(db)          # the filing message goes out normally
+    outbox.clear()
+    g.status = "closed"
+    g.closed_at = now() - dt.timedelta(days=400)
+    db.commit()
+    gov.purge_pii(db)
+
+    notify.queue(db, g, "status", {"to": "closed"})
+    db.commit()
+    result = notify.flush(db)
+    assert result["sent"] == 0 and result["skipped"] == 1
+    row = db.execute(select(Notification).where(Notification.grievance_id == gid)
+                     .order_by(Notification.id.desc())).scalars().first()
+    assert row.status == "failed" and row.last_error == "no contact on file"
+    assert not outbox
+    db.close()
+
+
+def test_gateway_failure_is_retried_then_abandoned(monkeypatch):
+    from app.db import SessionLocal
+    from app import config, governance as gov, notify
+
+    def boom(phone, body):
+        raise RuntimeError("gateway down")
+
+    notify.register_sender("broken", boom)
+    monkeypatch.setattr(config, "NOTIFY_SENDER", "broken")
+    monkeypatch.setattr(config, "NOTIFY_MAX_ATTEMPTS", 2)
+
+    db = SessionLocal()
+    gov.file_grievance(db, reporter_phone="9812345615", ui_language="en",
+                       category="road", ward="Peelamedu (Ward 71)", landmark="a",
+                       description_raw="pothole", description_clean="pothole",
+                       severity="medium", sensitivity="normal")
+    assert notify.flush(db) == {"sent": 0, "failed": 0, "skipped": 0}  # attempt 1: still pending
+    assert notify.pending_count(db) == 1
+    assert notify.flush(db)["failed"] == 1                             # attempt 2: abandoned
+    assert notify.pending_count(db) == 0
+    db.close()
+
+
+def test_contact_is_encrypted_at_rest():
+    from app.db import SessionLocal
+    from app import crypto, governance as gov
+    if not crypto.available():
+        _pytest.skip("cryptography not installed")
+    db = SessionLocal()
+    g = gov.file_grievance(db, reporter_phone="9812345616", ui_language="en",
+                           category="road", ward="Peelamedu (Ward 71)", landmark="a",
+                           description_raw="pothole", description_clean="pothole",
+                           severity="medium", sensitivity="normal")
+    assert "9812345616" not in (g.reporter_contact_enc or "")
+    assert crypto.decrypt(g.reporter_contact_enc) == "9812345616"
+    assert crypto.decrypt("not-a-real-ciphertext") is None
+    db.close()
+
+
+# ---------------------------------------------------------------------------
+# Audit sweep and scheduled maintenance
+# ---------------------------------------------------------------------------
+def test_tampering_is_caught_by_the_sweep_not_only_on_open():
+    from app.db import SessionLocal, AuditEvent
+    from app import governance as gov
+    from sqlalchemy import select
+    db = SessionLocal()
+    g = gov.file_grievance(db, reporter_phone="9812345617", ui_language="en",
+                           category="road", ward="Peelamedu (Ward 71)", landmark="a",
+                           description_raw="pothole", description_clean="pothole",
+                           severity="medium", sensitivity="normal")
+    assert gov.verify_all_chains(db) == []
+
+    # Someone with database access quietly edits history.
+    ev = db.execute(select(AuditEvent).where(AuditEvent.grievance_id == g.id)).scalars().first()
+    ev.note = "Routed to a different department"
+    db.commit()
+    assert g.id in gov.verify_all_chains(db)
+    db.close()
+
+
+def test_scheduled_run_does_every_job(outbox):
+    import datetime as dt
+    from app.db import SessionLocal, now
+    from app import governance as gov, jobs
+    db = SessionLocal()
+    g = gov.file_grievance(db, reporter_phone="9812345618", ui_language="en",
+                           category="road", ward="Peelamedu (Ward 71)", landmark="a",
+                           description_raw="pothole", description_clean="pothole",
+                           severity="medium", sensitivity="normal", district="Coimbatore")
+    g.sla_due_at = now() - dt.timedelta(days=3)
+    db.commit()
+
+    report = jobs.run_all(db)
+    assert g.id in report["escalated"]
+    assert report["notifications"]["sent"] >= 1
+    assert report["audit_chain_breaks"] == []
+    db.close()
+
+
+def test_system_jobs_endpoint_needs_the_shared_secret(client, monkeypatch):
+    from app import config
+    # Disabled entirely until a token is configured.
+    monkeypatch.setattr(config, "SYSTEM_TOKEN", "")
+    assert client.post("/api/v1/system/jobs").status_code == 404
+
+    monkeypatch.setattr(config, "SYSTEM_TOKEN", "cron-secret")
+    assert client.post("/api/v1/system/jobs").status_code == 401
+    assert client.post("/api/v1/system/jobs",
+                       headers={"X-System-Token": "wrong"}).status_code == 401
+    ok = client.post("/api/v1/system/jobs", headers={"X-System-Token": "cron-secret"})
+    assert ok.status_code == 200
+    assert "escalated" in ok.json() and "notifications" in ok.json()
+
+
+# ---------------------------------------------------------------------------
+# Intake budget and derived fields
+# ---------------------------------------------------------------------------
+def test_intake_is_rate_limited_per_citizen(client, monkeypatch):
+    from app import config
+    monkeypatch.setattr(config, "INTAKE_MAX_MESSAGES_PER_HOUR", 3)
+    token = citizen_token(client, "9000000444")
+    body = {"session_id": "rl", "ui_language": "en", "text": "garbage not collected"}
+    codes = [client.post("/api/v1/intake/message", json=body, headers=bearer(token)).status_code
+             for _ in range(5)]
+    assert codes[:3] == [200, 200, 200]
+    assert codes[3] == 429
+
+
+def test_conversation_details_are_persisted_on_the_grievance(client):
+    """sub_category, address_text and language_detected were columns that no
+    code path ever wrote — every grievance claimed to be in English."""
+    from app.db import SessionLocal, Grievance
+    token = citizen_token(client, "9000000555")
+    for text in ("குப்பை அள்ளவில்லை", "sathya nagar"):
+        r = client.post("/api/v1/intake/message",
+                        json={"session_id": "conv", "ui_language": "ta", "text": text},
+                        headers=bearer(token))
+        assert r.status_code == 200
+    draft = r.json()["draft"]
+
+    filed = client.post("/api/v1/grievances", json=file_payload(
+        session_id="conv", ui_language="ta", category="garbage", ward="",
+        landmark=draft["landmark"], description="குப்பை அள்ளவில்லை"), headers=bearer(token))
+    assert filed.status_code == 200
+
+    db = SessionLocal()
+    g = db.get(Grievance, filed.json()["id"])
+    assert g.language_detected == "ta"          # not the default "en"
+    assert g.address_text == "sathya nagar"     # the words the citizen actually typed
+    db.close()
+
+
 def test_intake_session_survives_a_process_restart():
     """A citizen mid-complaint must not lose their turn to a restart or a
     request landing on a different worker."""

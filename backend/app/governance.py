@@ -14,7 +14,7 @@ import secrets
 from sqlalchemy import select
 from sqlalchemy.orm import Session as OrmSession
 from .db import Grievance, AuditEvent, Officer, Feedback, now, to_ist, IST
-from . import auth, config, directory
+from . import auth, config, crypto, directory, notify
 
 # Every place that means "still the government's problem" reads this one tuple.
 OPEN_STATES: tuple[str, ...] = (
@@ -86,6 +86,19 @@ def verify_chain(db: OrmSession, gid: str) -> bool:
             return False  # content tampered
         prev = ev.hash
     return True
+
+
+def verify_all_chains(db: OrmSession, limit: int | None = None) -> list[str]:
+    """Ids whose audit chain no longer verifies.
+
+    A tamper-evident log that is only checked when a human happens to open the
+    record is not a control — nobody opens the record an insider quietly edited.
+    This sweeps every grievance so the CM Cell sees a non-zero count on its own.
+    """
+    q = select(Grievance.id).order_by(Grievance.created_at.desc())
+    if limit:
+        q = q.limit(limit)
+    return [gid for gid in db.execute(q).scalars() if not verify_chain(db, gid)]
 
 
 # ---------------- routing / sensitivity ----------------
@@ -216,6 +229,7 @@ def escalate_overdue(db: OrmSession) -> list[str]:
         # The new owner gets their own clock — at high severity, so the file
         # does not sit at the next tier for another full cycle.
         g.sla_due_at = sla_due(g.category, now(), "high")
+        notify.queue(db, g, "escalated", {"to": to_role})
         moved.append(g.id)
     db.commit()
     return moved
@@ -293,7 +307,8 @@ def find_by_idempotency_key(db: OrmSession, key: str) -> Grievance | None:
 def file_grievance(db: OrmSession, *, ui_language, category, ward, landmark,
                    description_raw, description_clean, severity, sensitivity,
                    reporter_phone: str | None = None, reporter_phone_hash: str | None = None,
-                   reporter_last4: str | None = None, gps=None,
+                   reporter_last4: str | None = None, reporter_contact_enc: str | None = None,
+                   gps=None,
                    add_support_to: str | None = None, district: str | None = None,
                    ulb_code: str | None = None, sub_category: str | None = None,
                    address_text: str | None = None, language_detected: str = "en",
@@ -308,6 +323,10 @@ def file_grievance(db: OrmSession, *, ui_language, category, ward, landmark,
     elif reporter_phone:
         phone_hash = auth.hash_phone(reporter_phone)
         last4 = auth.phone_last4(reporter_phone)
+        # Seeding and helpline imports hold the plaintext, so they can supply
+        # the reachable copy themselves.
+        reporter_contact_enc = reporter_contact_enc or crypto.encrypt(
+            auth.normalize_phone(reporter_phone))
     else:
         raise ValueError("A reporter phone number or its hash is required")
 
@@ -336,6 +355,7 @@ def file_grievance(db: OrmSession, *, ui_language, category, ward, landmark,
     severity = severity or "medium"
     g = Grievance(
         id=new_id(db, ulb_code), reporter_phone_hash=phone_hash, reporter_last4=last4,
+        reporter_contact_enc=reporter_contact_enc,
         consent_given=consent_given, ui_language=ui_language,
         category=category, sub_category=sub_category, ward=ward, landmark=landmark,
         address_text=address_text, language_detected=language_detected, channel=channel,
@@ -355,6 +375,7 @@ def file_grievance(db: OrmSession, *, ui_language, category, ward, landmark,
     if officer_id:
         audit(db, g.id, "assign", actor_id="system", actor_role="system",
               to_val=officer_id, note="Auto-assigned on intake")
+    notify.queue(db, g, "filed")
     db.commit(); db.refresh(g)
     return g
 
@@ -367,6 +388,7 @@ def set_status(db: OrmSession, g: Grievance, target: str, *, actor_id: str,
           from_val=g.status, to_val=target, note=note)
     g.status = target
     g.closed_at = now() if target in CLOSED_STATES else None
+    notify.queue(db, g, "resolved" if target == "resolved" else "status", {"to": target})
     return g
 
 
@@ -388,6 +410,7 @@ def purge_pii(db: OrmSession, older_than_days: int | None = None) -> list[str]:
     for g in rows:
         g.reporter_phone_hash = ""
         g.reporter_last4 = ""
+        g.reporter_contact_enc = None   # the citizen is no longer contactable
         g.pii_purged_at = now()
         audit(db, g.id, "note", actor_id="system", actor_role="system",
               note=f"Reporter identifier erased after {days}-day retention period")

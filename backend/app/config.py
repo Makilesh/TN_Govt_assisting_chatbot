@@ -66,6 +66,26 @@ OTP_SEND_WINDOW_MIN = int(os.getenv("OTP_SEND_WINDOW_MIN", "15"))
 CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()]
 
 # ----------------------------------------------------------------------------
+# Citizen notifications
+# ----------------------------------------------------------------------------
+# The citizen is told "you will receive SMS updates", so something has to send
+# them. Delivery goes through an outbox so a gateway outage is a retry, not a
+# lost promise. NOTIFY_SENDER selects the adapter: "console" writes to the log
+# (demo/dev), "none" disables sending, and a real gateway registers its own.
+NOTIFY_ENABLED = _flag("NOTIFY_ENABLED", "1")
+NOTIFY_SENDER = os.getenv("NOTIFY_SENDER", "console").strip().lower()
+NOTIFY_MAX_ATTEMPTS = int(os.getenv("NOTIFY_MAX_ATTEMPTS", "3"))
+
+# Shared secret for the unattended maintenance endpoint (escalation, retention,
+# notification flush) that a cron job calls. Empty disables the endpoint — a
+# scheduler has no human to sign in, so it must not reuse an officer login.
+SYSTEM_TOKEN = os.getenv("SYSTEM_TOKEN", "").strip()
+
+# Per-citizen ceiling on intake turns. Every turn is an LLM call billed to the
+# state; a verified citizen should still not be able to run up the bill.
+INTAKE_MAX_MESSAGES_PER_HOUR = int(os.getenv("INTAKE_MAX_MESSAGES_PER_HOUR", "60"))
+
+# ----------------------------------------------------------------------------
 # Retention / data protection (DPDP Act 2023)
 # ----------------------------------------------------------------------------
 # Closed grievances keep their record forever (government record), but the

@@ -11,3 +11,6 @@ services:
       # 1 = echo the OTP on screen and seed well-known officer passwords.
       - DEMO_MODE=${DEMO_MODE:-1}
       - CORS_ORIGINS=${CORS_ORIGINS:-*}
+      # Shared secret for the unattended maintenance endpoint. Empty disables it.
+      - SYSTEM_TOKEN=${SYSTEM_TOKEN:-}
+      - NOTIFY_SENDER=${NOTIFY_SENDER:-console}
